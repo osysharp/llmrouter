@@ -1,0 +1,43 @@
+namespace Osysharp.LlmRouter;
+
+/// One model this policy may serve with, and WHAT IT CAN DO — declared by the app that names the router, because
+/// only the app knows which models it has credentials for.
+///
+/// ⚠ The capability flags are FILTERS, not preferences: a model with `Vision = false` cannot serve a vision task at any
+/// price, and this router will deny rather than substitute. `Quality` is a RANK the app assigns — it exists so a floor
+/// can be expressed ("reasoning does not go below 2"), not as a score anyone should read as absolute.
+public class RoutedModel {
+  /// The model's name, exactly as `LlmSetup.Models` names it — what the call is then served with.
+  public string Name = "";
+
+  /// Relative cost. Any unit will do as long as it is the same unit for every model here: the router only ever COMPARES
+  /// them. Cost per million input tokens is the usual choice.
+  public decimal Cost = 0;
+
+  /// A rank this app assigns, higher being better. Used only against a floor.
+  public int Quality = 0;
+
+  /// What it can do. Each false is a hard exclusion for a task that needs it.
+  public bool Tools = false;
+  public bool Vision = false;
+  public bool StructuredOutput = false;
+
+  /// It is a model built for typed decisions (`LlmModel.Decider`). A decision goes to such a model first; a model
+  /// that chats and produces structured output may stand in behind it.
+  public bool Decides = false;
+
+  // The largest prompt it accepts is not declared here: it is the model's input window, which `Osysharp.Llm` keeps once
+  // (`InputWindowOf(model)`: the price book, the model's `LlmPrice.InputWindow`, else its provider) and hands the router
+  // in the facts of each call (`LlmTaskFacts.InputWindowOf`). `MaxInputTokens`, its second declaration, was retired in 1.0.
+
+  /// Whether this model has a cheap batch endpoint. A `Batch` task prefers one; nothing is ever DENIED for lacking it.
+  public bool Batch = false;
+
+  /// What a million tokens cost on it, in US dollars — the same numbers the app declares on the model. They are what a
+  /// COST CEILING is checked against: a call that may spend at most so much is not sent to a model whose worst case
+  /// costs more. Both 0: the price is not known here, and no ceiling excludes the model.
+  public decimal InputPrice = 0;
+  public decimal OutputPrice = 0;
+  /// The most tokens an answer may run to on it when the call does not say — the "worst case" of the ceiling check.
+  public int MaxOutputTokens = 4096;
+}

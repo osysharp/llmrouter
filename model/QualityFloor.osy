@@ -1,0 +1,9 @@
+namespace Osysharp.LlmRouter;
+
+using Osysharp.Llm;
+
+/// The lowest `Quality` that may serve one kind of work. A kind with no floor accepts anything that clears the filters.
+public class QualityFloor {
+  public LlmTaskKind Kind = LlmTaskKind.Generate;
+  public int Quality = 0;
+}

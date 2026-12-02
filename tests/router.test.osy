@@ -13,8 +13,12 @@ void with_nothing_asked_the_cheapest_model_comes_first_and_the_rest_follow_as_fa
 void a_capability_the_task_needs_is_a_filter_whatever_the_price() {
   Assert.Equal("Press", Order(new LlmTaskFacts { NeedsVision = true }));
   Assert.Equal("this task needs vision and that model has none", WhyNot("Draft", new LlmTaskFacts { NeedsVision = true }));
-  // A prompt larger than the draft model takes.
-  Assert.Equal("Proof > Press", Order(new LlmTaskFacts { InputTokens = 9000 }));
+  // A prompt larger than the draft model's window, as the facts carry it.
+  var large = new LlmTaskFacts { InputTokens = 9000, InputWindows = [ new LlmModelWindow { Model = "Draft", Tokens = 8000 } ] };
+  Assert.Equal("Proof > Press", Order(large));
+  Assert.Equal("the prompt is larger than that model's input window of 8000 tokens", WhyNot("Draft", large));
+  // No window said: nothing is filtered on it.
+  Assert.Equal("Draft > Proof > Press", Order(new LlmTaskFacts { InputTokens = 9000 }));
 }
 
 [Test]
@@ -103,7 +107,32 @@ void a_provider_that_fails_hands_the_call_to_the_next_model_in_the_policys_order
   var result = Reason("Will this poster print in two colours?", false);
   Assert.Equal("from Press", result.Text());
   Assert.Equal(2, result.Attempts);
-  Assert.Equal("cost-tiered:2", result.RouteRule);
+  Assert.Equal("cost-tiered:3", result.RouteRule);
+}
+
+/// ⭐ PLATFORM-965. A model's window is said once — where the model is declared (`LlmPrice.InputWindow`), or in the price
+/// book — and the router reads it from there (`InputWindowOf`, handed it in the facts of the call). The shop declares a
+/// window of 8000 tokens on Draft: a prompt of about 10000 goes past Draft to Proof, saying why; a short one stays on
+/// Draft. A price-book row that says a larger window wins over the declaration, and the same prompt is Draft's again.
+[Test]
+void a_prompt_larger_than_a_models_window_goes_past_it_by_the_window_the_llm_kit_keeps() {
+  ScriptedAnswer.Stub((model, request) => Scripted.Text("from " + model, 100, 100));
+  // About 16000 tokens of prompt (four characters to a token): past 8000, inside 20000.
+  var filler = "x";
+  for (var i = 0; i < 16; i = i + 1) { filler = filler + filler; }
+  var question = "Will this poster print in two colours? " + filler;
+  Assert.Equal(8000, InputWindowOf("Draft"));
+
+  Assert.Equal("from Draft", (await Llm.Complete(RequestOf("Will this poster print in two colours?"), new LlmCall())).Text());
+  var past = await Llm.Complete(RequestOf(question), new LlmCall());
+  Assert.Equal("Proof", past.Model);
+  // The facts the decision was made from, kept on the meter, carry the window it read.
+  var kept = JsonSerializer.Deserialize<LlmTaskFacts>(ModelCall.Where(c => c.Model == "Proof").First().Facts!.ToString());
+  Assert.Equal(8000, kept!.InputWindowOf("Draft"));
+
+  SetModelPrice("Draft", 1, 5, inputWindow: 20000);
+  UnitOfWork.Commit();
+  Assert.Equal("Draft", (await Llm.Complete(RequestOf(question), new LlmCall())).Model);
 }
 
 [Test]

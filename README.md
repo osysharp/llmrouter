@@ -25,9 +25,9 @@ It has no user interface, so there is nothing to screenshot: it decides where ca
 // app.osy
 app Support {
   model "**/*.osy";
-  use Osysharp.Llm@3;
-  use Osysharp.LlmRouter@0;
-  use Osysharp.Models.Anthropic@1 { egress "api.anthropic.com"; }
+  use Osysharp.Llm@4;
+  use Osysharp.LlmRouter@1;
+  use Osysharp.Models.Anthropic@2 { egress "api.anthropic.com"; }
 }
 ```
 
@@ -62,7 +62,7 @@ The order is the design, and none of the steps commutes with another:
 
 | | |
 |---|---|
-| 1. **Capability and window** | A model that cannot do the work is out, whatever it costs — `NeedsTools`, `NeedsVision`, `NeedsStructuredOutput`, a typed decision, and a prompt larger than `MaxInputTokens`. |
+| 1. **Capability and window** | A model that cannot do the work is out, whatever it costs — `NeedsTools`, `NeedsVision`, `NeedsStructuredOutput`, a typed decision, and a prompt larger than the model's input window — the one `Osysharp.Llm` keeps (`InputWindowOf(model)`: the price book, the model's `LlmPrice.InputWindow`, else its provider), handed to the router in the facts of the call (`LlmTaskFacts.InputWindowOf`). A model nobody gives a window is never dropped for it. |
 | 2. **The quality floor** | The highest of the floor for this kind of work (`Floors`), the floor for this step (`StepFloors`) and the `MinQuality` the call itself asks for. A floor is a refusal to be cheap about something, so it applies *before* price. |
 | 3. **The cost ceiling** | When the call has one (`MaxCostMicros` on its facts), a model whose worst case costs more is out: the whole prompt at `InputPrice` plus the longest answer — the call's own `MaxOutputTokens`, else the model's — at `OutputPrice`. This is what lets a short budget **step down** to a cheaper model instead of stopping. A model with no price declared is never excluded by it. |
 | 4. **The call site's request, narrowing only** | If the model it asked for survived 1 to 3, that serves alone. If it asked for something the policy does not admit **for this task**, the call is DENIED — not quietly given something else. |
@@ -73,7 +73,7 @@ The order it answers is also the **fallback order**: when the first model's prov
 way is recorded with the reason it was dropped, and a task nothing can serve is a denial carrying those reasons — never a
 substitution.
 
-The rule id on each decision: `cost-tiered:2` for an ordinary one, `cost-tiered:requested` when the call's own choice
+The rule id on each decision: `cost-tiered:3` for an ordinary one, `cost-tiered:requested` when the call's own choice
 served, `cost-tiered:narrowing` when it was denied, `cost-tiered:escalated` when the call was asking again.
 
 ## The fields
@@ -87,10 +87,12 @@ served, `cost-tiered:narrowing` when it was denied, `cost-tiered:escalated` when
 | `Quality` | a rank this app assigns, higher being better. Used only against a floor — not a score to read as absolute. |
 | `Tools` · `Vision` · `StructuredOutput` | what it can do. Each `false` is a hard exclusion for a call that needs it. |
 | `Decides` | it is built for typed decisions (`LlmModel.Decider`). A decision goes to such a model first; a chat model that produces structured output may stand in behind it. |
-| `MaxInputTokens` | the largest prompt it accepts. `0` means the app declares no limit — deliberately not a guess, because guessing a window low denies work that would have run. |
 | `Batch` | whether it has a cheap batch endpoint. Preferred for a `Batch` call; nothing is ever denied for lacking one. |
 | `InputPrice` · `OutputPrice` | dollars per million tokens, as on the model's `LlmPrice`. What the cost ceiling is checked against. Both `0`: unknown, never excluded. |
 | `MaxOutputTokens` | the longest answer assumed for the ceiling when the call does not say (default `4096`). |
+
+A model's window is not a field here: say it once, on the model (`Price = new LlmPrice { …, InputWindow = 8000 }`) or in
+the price book, or leave it to its provider kit. (`MaxInputTokens`, the second declaration, was retired in 1.0.0.)
 
 `QualityFloor` is the lowest `Quality` that may serve one `LlmTaskKind`; `StepFloor` the lowest for one `LlmStep` of a
 larger job — "plan with rank 3, fill with anything". A kind or step with no floor accepts anything that clears the
@@ -109,13 +111,13 @@ and why changing a policy is a recompile rather than a row edit.
 
 ## Tested
 
-`kits/llm-router/tests` is a print shop with three models and a decision model, and a policy over them. Thirteen tests
+`kits/llm-router/tests` is a print shop with three models and a decision model, and a policy over them. Eleven tests
 ask the policy directly, because it is a pure function of the facts — the cheapest first with the rest as fallbacks,
 capability as a filter whatever the price, the three floors with the highest winning, the cost ceiling, narrowing, a
 decision model with the chat models behind it, asking again, the batch endpoint, the `Fallbacks` cap, a router with no
-models, and the same facts reaching the same decision — and two go through a real call with scripted models: a provider
-that fails handing the call to the next in the policy's order, and a short budget stepping down to the model the
-ceiling admits.
+models, and the same facts reaching the same decision — and three go through a real call with scripted models: a provider
+that fails handing the call to the next in the policy's order, a short budget stepping down to the model the
+ceiling admits, and a prompt larger than a model's window going past it by the window the Llm kit keeps.
 
 ```
 osy test kits/llm-router/tests
@@ -123,12 +125,12 @@ osy test kits/llm-router/tests
 
 ## Source and package
 
-`model/CostTieredRouter.osy` — 243 lines of ordinary Osy#, and the whole implementation.
+`model/CostTieredRouter.osy` — 244 lines of ordinary Osy#, and the whole implementation.
 
 ```
 package Osysharp.LlmRouter {
-  version "0.2.0";
-  use Osysharp.Llm@3;
+  version "1.0.0";
+  use Osysharp.Llm@4.4;
 }
 ```
 
@@ -166,8 +168,12 @@ using PrintShop;
 void a_capability_the_task_needs_is_a_filter_whatever_the_price() {
   Assert.Equal("Press", Order(new LlmTaskFacts { NeedsVision = true }));
   Assert.Equal("this task needs vision and that model has none", WhyNot("Draft", new LlmTaskFacts { NeedsVision = true }));
-  // A prompt larger than the draft model takes.
-  Assert.Equal("Proof > Press", Order(new LlmTaskFacts { InputTokens = 9000 }));
+  // A prompt larger than the draft model's window, as the facts carry it.
+  var large = new LlmTaskFacts { InputTokens = 9000, InputWindows = [ new LlmModelWindow { Model = "Draft", Tokens = 8000 } ] };
+  Assert.Equal("Proof > Press", Order(large));
+  Assert.Equal("the prompt is larger than that model's input window of 8000 tokens", WhyNot("Draft", large));
+  // No window said: nothing is filtered on it.
+  Assert.Equal("Draft > Proof > Press", Order(new LlmTaskFacts { InputTokens = 9000 }));
 }
 ```
 

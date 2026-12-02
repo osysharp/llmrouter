@@ -1,0 +1,9 @@
+namespace Osysharp.LlmRouter;
+
+using Osysharp.Llm;
+
+/// The lowest `Quality` that may serve one STEP of a larger job — "plan with rank 3, fill with anything".
+public class StepFloor {
+  public LlmStep Step = LlmStep.Call;
+  public int Quality = 0;
+}

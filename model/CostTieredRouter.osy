@@ -2,60 +2,6 @@ namespace Osysharp.LlmRouter;
 
 using Osysharp.Llm;
 
-/// One model this policy may serve with, and WHAT IT CAN DO — declared by the app that names the router, because
-/// only the app knows which models it has credentials for.
-///
-/// ⚠ The capability flags are FILTERS, not preferences: a model with `Vision = false` cannot serve a vision task at any
-/// price, and this router will deny rather than substitute. `Quality` is a RANK the app assigns — it exists so a floor
-/// can be expressed ("reasoning does not go below 2"), not as a score anyone should read as absolute.
-public class RoutedModel {
-  /// The model's name, exactly as `LlmSetup.Models` names it — what the call is then served with.
-  public string Name = "";
-
-  /// Relative cost. Any unit will do as long as it is the same unit for every model here: the router only ever COMPARES
-  /// them. Cost per million input tokens is the usual choice.
-  public decimal Cost = 0;
-
-  /// A rank this app assigns, higher being better. Used only against a floor.
-  public int Quality = 0;
-
-  /// What it can do. Each false is a hard exclusion for a task that needs it.
-  public bool Tools = false;
-  public bool Vision = false;
-  public bool StructuredOutput = false;
-
-  /// It is a model built for typed decisions (`LlmModel.Decider`). A decision goes to such a model first; a model
-  /// that chats and produces structured output may stand in behind it.
-  public bool Decides = false;
-
-  /// The largest prompt it accepts, in tokens. 0 means the app declares no limit and the router will not filter on it —
-  /// deliberately not a guess, because guessing a window low denies work that would have run.
-  public int MaxInputTokens = 0;
-
-  /// Whether this model has a cheap batch endpoint. A `Batch` task prefers one; nothing is ever DENIED for lacking it.
-  public bool Batch = false;
-
-  /// What a million tokens cost on it, in US dollars — the same numbers the app declares on the model. They are what a
-  /// COST CEILING is checked against: a call that may spend at most so much is not sent to a model whose worst case
-  /// costs more. Both 0: the price is not known here, and no ceiling excludes the model.
-  public decimal InputPrice = 0;
-  public decimal OutputPrice = 0;
-  /// The most tokens an answer may run to on it when the call does not say — the "worst case" of the ceiling check.
-  public int MaxOutputTokens = 4096;
-}
-
-/// The lowest `Quality` that may serve one kind of work. A kind with no floor accepts anything that clears the filters.
-public class QualityFloor {
-  public LlmTaskKind Kind = LlmTaskKind.Generate;
-  public int Quality = 0;
-}
-
-/// The lowest `Quality` that may serve one STEP of a larger job — "plan with rank 3, fill with anything".
-public class StepFloor {
-  public LlmStep Step = LlmStep.Call;
-  public int Quality = 0;
-}
-
 /// ⭐ A COST-TIERED ROUTER — the policy most apps actually want, in the order the decisions have to happen.
 ///
 /// ```osy
@@ -75,7 +21,8 @@ public class StepFloor {
 /// ```
 ///
 /// The order is the whole design, and none of the steps commutes:
-///   1. FILTER on capability and context window. A model that cannot do the work is out, whatever it costs.
+///   1. FILTER on capability and input window (`LlmTaskFacts.InputWindowOf`, the window `Osysharp.Llm` keeps for the
+///      model). A model that cannot do the work is out, whatever it costs.
 ///   2. FILTER on quality: the highest of the floor for this KIND of work, the floor for this STEP, and the floor the
 ///      call itself asks for. A floor is a refusal to be cheap about something, so it is applied before price.
 ///   3. FILTER on the call's COST CEILING, when it has one: a model whose worst case costs more is out. This is what
@@ -107,7 +54,7 @@ public class CostTieredRouter : ILlmRouter {
 
   public LlmRoutingDecision Route(LlmTaskFacts facts) {
     var decision = new LlmRoutingDecision();
-    decision.RuleId = "cost-tiered:2";
+    decision.RuleId = "cost-tiered:3";
 
     if (Models.Count == 0) {
       decision.Denial = "this app's router declares no models. Add them where it is named: "
@@ -130,8 +77,8 @@ public class CostTieredRouter : ILlmRouter {
         Reject(decision, model, "this task needs structured output and that model does not produce it");
       } else if (!facts.NeedsDecision && model.Decides && !model.StructuredOutput && !model.Tools) {
         Reject(decision, model, "that model only makes typed decisions");
-      } else if (model.MaxInputTokens > 0 && facts.InputTokens > model.MaxInputTokens) {
-        Reject(decision, model, "the prompt is larger than that model accepts");
+      } else if (facts.InputWindowOf(model.Name) > 0 && facts.InputTokens > facts.InputWindowOf(model.Name)) {
+        Reject(decision, model, $"the prompt is larger than that model's input window of {facts.InputWindowOf(model.Name)} tokens");
       } else if (model.Quality < floor && !(facts.NeedsDecision && model.Decides)) {
         Reject(decision, model, $"below the quality floor of {floor} for this {facts.Kind} work");
       } else if (facts.MaxCostMicros != null && WorstCase(model, facts) > facts.MaxCostMicros!) {

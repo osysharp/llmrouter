@@ -12,7 +12,7 @@ public CostTieredRouter ShopRouter() {
   return new CostTieredRouter {
     Models = [
       new RoutedModel { Name = "Draft",  Cost = 1,  Quality = 1, Tools = true, StructuredOutput = true, Batch = true,
-                        InputPrice = 1, OutputPrice = 5, MaxOutputTokens = 1000, MaxInputTokens = 8000 },
+                        InputPrice = 1, OutputPrice = 5, MaxOutputTokens = 1000 },
       new RoutedModel { Name = "Proof",  Cost = 3,  Quality = 2, Tools = true, StructuredOutput = true,
                         InputPrice = 3, OutputPrice = 15, MaxOutputTokens = 1000 },
       new RoutedModel { Name = "Press",  Cost = 10, Quality = 3, Tools = true, Vision = true, StructuredOutput = true,

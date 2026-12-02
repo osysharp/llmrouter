@@ -7,7 +7,7 @@ using PrintShop;
 app.Llm = new LlmSetup {
   Models = [
     new LlmModel { Name = "Draft",  Client = new ScriptedModel { Name = "Draft" },  Model = "scripted-draft",
-                   Price = new LlmPrice { Input = 1, Output = 5 }, MaxOutputTokens = 1000 },
+                   Price = new LlmPrice { Input = 1, Output = 5, InputWindow = 8000 }, MaxOutputTokens = 1000 },
     new LlmModel { Name = "Proof",  Client = new ScriptedModel { Name = "Proof" },  Model = "scripted-proof",
                    Price = new LlmPrice { Input = 3, Output = 15 }, MaxOutputTokens = 1000 },
     new LlmModel { Name = "Press",  Client = new ScriptedModel { Name = "Press" },  Model = "scripted-press",
