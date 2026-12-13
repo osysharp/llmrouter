@@ -27,7 +27,7 @@ public class RoutedModel {
   public bool Decides = false;
 
   // The largest prompt it accepts is not declared here: it is the model's input window, which `Osysharp.Llm` keeps once
-  // (`InputWindowOf(model)`: the price book, the model's `LlmPrice.InputWindow`, else its provider) and hands the router
+  // (`ModelPrice.InputWindowOf(model)`: the price book, the model's `LlmPrice.InputWindow`, else its provider) and hands the router
   // in the facts of each call (`LlmTaskFacts.InputWindowOf`). `MaxInputTokens`, its second declaration, was retired in 1.0.
 
   /// Whether this model has a cheap batch endpoint. A `Batch` task prefers one; nothing is ever DENIED for lacking it.

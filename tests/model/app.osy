@@ -39,5 +39,5 @@ public string WhyNot(string model, LlmTaskFacts facts) {
 LlmResult Reason(string question, bool mayStepDown) {
   var call = new LlmCall { Kind = LlmTaskKind.Reason, Scopes = ["job:poster"] };
   if (mayStepDown) { call.OnLimit = LlmOnLimit.StepDown; }
-  return await Llm.Complete(RequestOf(question), call);
+  return await Llm.Complete(LlmRequest.FromPrompt(question), call);
 }
